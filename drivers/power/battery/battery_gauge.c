@@ -380,6 +380,7 @@ static int bat_gauge_ioctl(FAR struct file *filep,
         break;
 
       case BATIOC_OPERATE:
+      case BATIOC_GAUGE_FLAGS:
         {
           FAR int *ptr = (FAR int *)((uintptr_t)arg);
           if (ptr)

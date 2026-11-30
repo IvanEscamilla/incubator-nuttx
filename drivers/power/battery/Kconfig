@@ -130,6 +130,14 @@ config BQ27426
 		It can be interrogated by a system processor to provide cell information,
 		such as state-of-charge (SOC).
 
+config BQ27441
+	bool "BQ27441 Battery fuel gauge support"
+	default n
+	select I2C
+	depends on BATTERY_GAUGE
+	---help---
+		The BQ27441 is a single-cell Impedance Track fuel gauge.
+
 config BATTERY_MONITOR
 	bool "Battery Monitor/Management support"
 	default n

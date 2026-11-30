@@ -74,6 +74,10 @@ if(CONFIG_BATTERY_GAUGE)
     list(APPEND SRCS bq27426.c)
   endif()
 
+  if(CONFIG_BQ27441)
+    list(APPEND SRCS bq27441.c)
+  endif()
+
 endif()
 
 # Add battery monitor drivers

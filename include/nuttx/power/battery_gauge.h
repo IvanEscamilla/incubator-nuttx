@@ -222,6 +222,14 @@ FAR struct battery_gauge_dev_s *bq27426_initialize(
                                                 uint32_t frequency);
 #endif
 
+#if defined(CONFIG_I2C) && defined(CONFIG_BQ27441)
+struct i2c_master_s;
+
+int bq27441_initialize(FAR struct i2c_master_s *i2c, uint8_t addr,
+                       uint32_t frequency,
+                       FAR struct battery_gauge_dev_s **gauge);
+#endif
+
 /****************************************************************************
  * Name: max1704x_initialize
  *

@@ -70,6 +70,10 @@ ifeq ($(CONFIG_BQ27426),y)
 CSRCS += bq27426.c
 endif
 
+ifeq ($(CONFIG_BQ27441),y)
+CSRCS += bq27441.c
+endif
+
 endif
 
 # Add battery monitor drivers
