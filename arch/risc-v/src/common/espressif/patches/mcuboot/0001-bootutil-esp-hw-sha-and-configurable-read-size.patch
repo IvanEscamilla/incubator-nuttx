@@ -1,0 +1,64 @@
+diff --git a/boot/bootutil/include/bootutil/crypto/sha.h b/boot/bootutil/include/bootutil/crypto/sha.h
+index 6a009ff9..dc717dee 100644
+--- a/boot/bootutil/include/bootutil/crypto/sha.h
++++ b/boot/bootutil/include/bootutil/crypto/sha.h
+@@ -195,7 +195,44 @@ static inline int bootutil_sha_finish(bootutil_sha_context *ctx,
+ 
+ #endif /* MCUBOOT_USE_MBED_TLS */
+ 
+-#if defined(MCUBOOT_USE_TINYCRYPT)
++#if defined(MCUBOOT_USE_TINYCRYPT) && defined(MCUBOOT_ESP_HW_SHA) && \
++    !defined(MCUBOOT_SHA512)
++/* Espressif: SHA-256 on the hardware accelerator through the ROM driver.
++ * The ROM context is a single static one, so only one hash may be open at a
++ * time, which is how MCUboot uses it.
++ */
++
++#include <bootloader_sha.h>
++
++typedef bootloader_sha256_handle_t bootutil_sha_context;
++
++static inline int bootutil_sha_init(bootutil_sha_context *ctx)
++{
++    *ctx = bootloader_sha256_start();
++    return 0;
++}
++
++static inline int bootutil_sha_drop(bootutil_sha_context *ctx)
++{
++    (void)ctx;
++    return 0;
++}
++
++static inline int bootutil_sha_update(bootutil_sha_context *ctx,
++                                      const void *data,
++                                      uint32_t data_len)
++{
++    bootloader_sha256_data(*ctx, data, data_len);
++    return 0;
++}
++
++static inline int bootutil_sha_finish(bootutil_sha_context *ctx,
++                                      uint8_t *output)
++{
++    bootloader_sha256_finish(*ctx, output);
++    return 0;
++}
++#elif defined(MCUBOOT_USE_TINYCRYPT)
+ #if defined(MCUBOOT_SHA512)
+ typedef struct tc_sha512_state_struct bootutil_sha_context;
+ #else
+diff --git a/boot/bootutil/src/bootutil_priv.h b/boot/bootutil/src/bootutil_priv.h
+index 784baf7e..38e79515 100644
+--- a/boot/bootutil/src/bootutil_priv.h
++++ b/boot/bootutil/src/bootutil_priv.h
+@@ -49,7 +49,9 @@ extern "C" {
+ 
+ struct flash_area;
+ 
++#ifndef BOOT_TMPBUF_SZ
+ #define BOOT_TMPBUF_SZ  256
++#endif
+ 
+ /** Number of image slots in flash; currently limited to two. */
+ #if defined(MCUBOOT_SINGLE_APPLICATION_SLOT) || defined(MCUBOOT_SINGLE_APPLICATION_SLOT_RAM_LOAD)

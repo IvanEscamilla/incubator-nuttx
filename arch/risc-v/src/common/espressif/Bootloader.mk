@@ -36,6 +36,7 @@ MCUBOOT_SRCDIR     = $(BOOTLOADER_SRCDIR)/mcuboot
 MCUBOOT_ESPDIR     = $(MCUBOOT_SRCDIR)/boot/espressif
 MCUBOOT_TOOLCHAIN  = $(TOOLSDIR)/mcuboot_toolchain_espressif.cmake
 HALDIR             = $(BOOTLOADER_SRCDIR)/esp-hal-3rdparty-mcuboot
+MCUBOOT_PATCHDIR   = $(abspath $(TOPDIR)/arch/risc-v/src/common/espressif/patches/mcuboot)
 
 ifndef MCUBOOT_VERSION
 	MCUBOOT_VERSION = $(CONFIG_ESPRESSIF_MCUBOOT_VERSION)
@@ -99,7 +100,10 @@ ifeq ($(CONFIG_ESPRESSIF_BOOTLOADER_MCUBOOT),y)
 		$(if $(CONFIG_ESPRESSIF_SECURE_FLASH_UART_BOOTLOADER_ALLOW_ENC),$(call cfg_en,CONFIG_SECURE_FLASH_UART_BOOTLOADER_ALLOW_ENC)) \
 		$(if $(CONFIG_ESPRESSIF_SECURE_FLASH_UART_BOOTLOADER_ALLOW_DEC),$(call cfg_en,CONFIG_SECURE_FLASH_UART_BOOTLOADER_ALLOW_DEC)) \
 		$(if $(CONFIG_ESPRESSIF_SECURE_FLASH_UART_BOOTLOADER_ALLOW_CACHE),$(call cfg_en,CONFIG_SECURE_FLASH_UART_BOOTLOADER_ALLOW_CACHE)) \
-		$(call cfg_val,CONFIG_BOOTLOADER_LOG_LEVEL,3) \
+		$(call cfg_val,CONFIG_BOOTLOADER_LOG_LEVEL,$(CONFIG_ESPRESSIF_MCUBOOT_LOG_LEVEL)) \
+		$(call cfg_val,MCUBOOT_LOG_LEVEL,$(CONFIG_ESPRESSIF_MCUBOOT_LOG_LEVEL)) \
+		$(if $(CONFIG_ESPRESSIF_MCUBOOT_HW_SHA),$(call cfg_en,MCUBOOT_ESP_HW_SHA)) \
+		$(call cfg_val,BOOT_TMPBUF_SZ,$(CONFIG_ESPRESSIF_MCUBOOT_READ_CHUNK)) \
 	} >> $(BOOTLOADER_CONFIG)
 ifeq ($(CONFIG_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH),y)
 	$(Q) { \
@@ -128,6 +132,9 @@ $(MCUBOOT_SRCDIR): $(BOOTLOADER_SRCDIR)
 	$(Q) git clone --quiet $(MCUBOOT_URL) $(MCUBOOT_SRCDIR)
 	$(Q) git -C "$(MCUBOOT_SRCDIR)" checkout --quiet $(MCUBOOT_VERSION)
 	$(Q) git -C "$(MCUBOOT_SRCDIR)" submodule --quiet update --init --recursive ext/mbedtls
+	$(Q) for p in $(sort $(wildcard $(MCUBOOT_PATCHDIR)/*.patch)); do \
+	       git -C "$(MCUBOOT_SRCDIR)" apply $$p || exit 1; \
+	     done
 
 $(HALDIR):
 	$(Q) echo "Cloning Espressif HAL for 3rd Party Platforms (MCUBoot build)"

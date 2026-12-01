@@ -429,6 +429,39 @@ config ESPRESSIF_MCUBOOT_VERSION
 	depends on ESPRESSIF_BOOTLOADER_MCUBOOT
 	default "8a07053d42e592c85cb35b79c4de1b7749943387"
 
+config ESPRESSIF_MCUBOOT_LOG_LEVEL
+	int "MCUboot bootloader log level"
+	depends on ESPRESSIF_BOOTLOADER_MCUBOOT
+	range 0 4
+	default 3
+	---help---
+		Log level of the MCUboot second-stage bootloader: 0 off, 1 error,
+		2 warning, 3 info, 4 debug.  The bootloader prints on the console
+		UART at 115200 baud, so every line adds to the time from reset to
+		the application on each deep-sleep wake (about 87 us per
+		character).  Use 1 for battery-powered nodes.
+
+config ESPRESSIF_MCUBOOT_HW_SHA
+	bool "Hash MCUboot images with the hardware SHA accelerator"
+	depends on ESPRESSIF_BOOTLOADER_MCUBOOT
+	default y
+	---help---
+		Replaces the software TinyCrypt SHA-256 that MCUboot uses to
+		validate the image on every boot with the ROM driver of the
+		hardware SHA peripheral (the same one used by the ESP-IDF
+		bootloader).  The validation itself is unchanged.  Needs the
+		patches in arch/risc-v/src/common/espressif/patches/mcuboot.
+
+config ESPRESSIF_MCUBOOT_READ_CHUNK
+	int "MCUboot image validation read size (bytes)"
+	depends on ESPRESSIF_BOOTLOADER_MCUBOOT
+	range 256 16384
+	default 4096
+	---help---
+		Size of the buffer MCUboot reads the image into while hashing it
+		(upstream uses 256).  Larger reads cut the per-call cache and MMU
+		overhead of the flash read path.  Must be a multiple of 4.
+
 choice ESPRESSIF_ESPTOOL_TARGET_SLOT
 	prompt "Target slot for image flashing"
 	default ESPRESSIF_ESPTOOL_TARGET_PRIMARY
