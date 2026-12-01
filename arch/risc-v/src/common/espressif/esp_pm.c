@@ -860,7 +860,13 @@ void esp_pmsleep(uint64_t time_in_us)
 #ifdef CONFIG_PM_ULP_WAKEUP
   esp_sleep_enable_ulp_wakeup();
 #endif
-  esp_pm_sleep_enable_timer_wakeup(time_in_us);
+  /* A zero interval deliberately means an external/ULP wake only. */
+
+  if (time_in_us != 0)
+    {
+      esp_pm_sleep_enable_timer_wakeup(time_in_us);
+    }
+
   esp_pm_deep_sleep_start();
 }
 
