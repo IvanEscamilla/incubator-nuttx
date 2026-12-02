@@ -146,14 +146,31 @@ if(CONFIG_ESPRESSIF_BOOTLOADER_MCUBOOT)
     set(VERIFIED "")
   endif()
 
+  set(IMGTOOL_KEY_ARGS "")
+  if(CONFIG_ESPRESSIF_MCUBOOT_SIGN_EC256)
+    if(IS_ABSOLUTE "${CONFIG_ESPRESSIF_MCUBOOT_SIGN_KEY}")
+      set(IMGTOOL_KEY_ARGS -k "${CONFIG_ESPRESSIF_MCUBOOT_SIGN_KEY}")
+    else()
+      set(IMGTOOL_KEY_ARGS -k
+          "${SOURCE_DIR}/${CONFIG_ESPRESSIF_MCUBOOT_SIGN_KEY}")
+    endif()
+  endif()
+
+  if(CONFIG_ESPRESSIF_MCUBOOT_SECURITY_COUNTER)
+    set(MCUBOOT_SEC_CNT "${CONFIG_ESPRESSIF_MCUBOOT_SECURITY_COUNTER}")
+  else()
+    set(MCUBOOT_SEC_CNT auto)
+  endif()
+
   set(IMGTOOL_SIGN_ARGS
       --pad
       ${VERIFIED}
       ${IMGTOOL_ALIGN_ARGS}
+      ${IMGTOOL_KEY_ARGS}
       -v
       ${MCUBOOT_VERSION}
       -s
-      auto
+      ${MCUBOOT_SEC_CNT}
       -H
       ${HEADER_SIZE}
       --pad-header

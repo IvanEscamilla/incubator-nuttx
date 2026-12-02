@@ -492,6 +492,50 @@ config ESPRESSIF_MCUBOOT_SIGN_IMAGE_VERSION
 	depends on ESPRESSIF_BOOTLOADER_MCUBOOT
 	default "1.0.0"
 
+config ESPRESSIF_MCUBOOT_SIGN_EC256
+	bool "Verify MCUboot images with an ECDSA P-256 signature"
+	depends on ESPRESSIF_BOOTLOADER_MCUBOOT
+	default n
+	---help---
+		Builds the bootloader with MCUBOOT_SIGN_EC256 and TinyCrypt, with the
+		public key of ESPRESSIF_MCUBOOT_SIGN_KEY embedded.  MCUboot then
+		verifies the signature of the primary image on every boot and of the
+		secondary image before a swap, and the build signs nuttx.bin with
+		the same key (imgtool sign -k).  This is software verification only:
+		it does not enable Secure Boot v2, flash encryption or any eFuse
+		write.  An image whose signature does not verify is never booted.
+
+config ESPRESSIF_MCUBOOT_SIGN_KEY
+	string "MCUboot signing key (PEM, ECDSA P-256)"
+	depends on ESPRESSIF_MCUBOOT_SIGN_EC256
+	default ""
+	---help---
+		Private key used to sign the image; the bootloader embeds its public
+		half.  A relative path is taken from the NuttX top directory.  Use a
+		dev key for dev boards; production keys are injected at release
+		signing and never committed.
+
+config ESPRESSIF_MCUBOOT_DOWNGRADE_PREVENTION
+	bool "Refuse to swap in an image with a lower security counter"
+	depends on ESPRESSIF_BOOTLOADER_MCUBOOT
+	default n
+	---help---
+		Enables MCUBOOT_DOWNGRADE_PREVENTION with the security counter: a
+		swap is refused (and the secondary slot erased) when the counter of
+		the secondary image is lower than the one of the primary image.  The
+		counter is read from the signed image, so no eFuse and no stored
+		counter are used.  It does not stop someone with flash access from
+		writing an old signed image directly into the primary slot; that
+		needs a hardware counter (eFuse) and is a release decision.
+
+config ESPRESSIF_MCUBOOT_SECURITY_COUNTER
+	string "Image security counter (imgtool -s)"
+	depends on ESPRESSIF_BOOTLOADER_MCUBOOT
+	default "auto"
+	---help---
+		Value written in the protected security counter TLV of the image:
+		a number, or "auto" to derive it from the image version.
+
 config ESPRESSIF_APP_MCUBOOT_HEADER_SIZE
 	int "Application image header size (in bytes)"
 	default 32

@@ -38,6 +38,11 @@ MCUBOOT_TOOLCHAIN  = $(TOOLSDIR)/mcuboot_toolchain_espressif.cmake
 HALDIR             = $(BOOTLOADER_SRCDIR)/esp-hal-3rdparty-mcuboot
 MCUBOOT_PATCHDIR   = $(abspath $(TOPDIR)/arch/risc-v/src/common/espressif/patches/mcuboot)
 
+# The signing key path is relative to the NuttX top directory unless absolute.
+
+MCUBOOT_SIGN_KEY     = $(patsubst "%",%,$(CONFIG_ESPRESSIF_MCUBOOT_SIGN_KEY))
+MCUBOOT_SIGN_KEY_ABS = $(if $(filter /%,$(MCUBOOT_SIGN_KEY)),$(MCUBOOT_SIGN_KEY),$(abspath $(TOPDIR)/$(MCUBOOT_SIGN_KEY)))
+
 ifndef MCUBOOT_VERSION
 	MCUBOOT_VERSION = $(CONFIG_ESPRESSIF_MCUBOOT_VERSION)
 endif
@@ -105,6 +110,19 @@ ifeq ($(CONFIG_ESPRESSIF_BOOTLOADER_MCUBOOT),y)
 		$(if $(CONFIG_ESPRESSIF_MCUBOOT_HW_SHA),$(call cfg_en,MCUBOOT_ESP_HW_SHA)) \
 		$(call cfg_val,BOOT_TMPBUF_SZ,$(CONFIG_ESPRESSIF_MCUBOOT_READ_CHUNK)) \
 	} >> $(BOOTLOADER_CONFIG)
+ifeq ($(CONFIG_ESPRESSIF_MCUBOOT_SIGN_EC256),y)
+	$(Q) { \
+		$(call cfg_en,CONFIG_ESP_SIGN_EC256) \
+		$(call cfg_en,CONFIG_ESP_USE_TINYCRYPT) \
+		$(call cfg_val,CONFIG_ESP_SIGN_KEY_FILE,$(MCUBOOT_SIGN_KEY_ABS)) \
+	} >> $(BOOTLOADER_CONFIG)
+endif
+ifeq ($(CONFIG_ESPRESSIF_MCUBOOT_DOWNGRADE_PREVENTION),y)
+	$(Q) { \
+		$(call cfg_en,CONFIG_ESP_DOWNGRADE_PREVENTION) \
+		$(call cfg_en,CONFIG_ESP_DOWNGRADE_PREVENTION_SECURITY_COUNTER) \
+	} >> $(BOOTLOADER_CONFIG)
+endif
 ifeq ($(CONFIG_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH),y)
 	$(Q) { \
 		$(call cfg_en,CONFIG_EFUSE_VIRTUAL) \
@@ -142,7 +160,7 @@ $(HALDIR):
 	$(Q) echo "Espressif HAL for 3rd Party Platforms (MCUBoot build): ${ESP_HAL_3RDPARTY_VERSION_FOR_MCUBOOT}"
 	$(Q) git -C $(HALDIR) checkout --quiet $(ESP_HAL_3RDPARTY_VERSION_FOR_MCUBOOT)
 
-$(BOOTLOADER_BIN): $(HALDIR) $(MCUBOOT_SRCDIR) $(BOOTLOADER_CONFIG)
+$(BOOTLOADER_BIN): $(HALDIR) $(MCUBOOT_SRCDIR) $(BOOTLOADER_CONFIG) $(if $(CONFIG_ESPRESSIF_MCUBOOT_SIGN_EC256),$(MCUBOOT_SIGN_KEY_ABS))
 	$(Q) echo "Building MCUboot"
 	$(Q) $(TOOLSDIR)/build_mcuboot.sh \
 		-c $(CHIP_SERIES) \
