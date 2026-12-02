@@ -3215,6 +3215,20 @@ config ESPRESSIF_BLE_INTERRUPT_SAVE_STATUS
 	---help---
 		Number of interrupt save status variables to keep track. Increase it if any related bug is found.
 
+config ESPRESSIF_BLE_RUN_IN_FLASH_ONLY
+	bool "BLE controller interrupts may be masked during flash operations"
+	default n
+	---help---
+		Sets ESP-IDF's CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY: the controller
+		interrupt is allocated without ESP_INTR_FLAG_IRAM, so it is masked
+		while SPI flash holds the cache off (erase or program), and the
+		controller is told to tolerate the missed events. Without it the
+		interrupt stays enabled, its handler (NuttX dispatch, in flash) cannot
+		run with the cache off, and a flash erase or write hangs the system
+		while the controller is active. Enable it in any image that erases or
+		writes the internal flash (OTA, NVS) with Bluetooth running. The
+		radio is quiet during each flash operation.
+
 endmenu # BLE Configuration
 
 menu "UART Configuration"

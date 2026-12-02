@@ -72,6 +72,10 @@ CHIP_CSRCS += chip$(DELIM)$(ESP_HAL_3RDPARTY_REPO)$(DELIM)nuttx$(DELIM)src$(DELI
 
 CFLAGS += $(DEFINE_PREFIX)ESP_PLATFORM=1
 
+ifeq ($(CONFIG_ESPRESSIF_BLE_RUN_IN_FLASH_ONLY),y)
+CFLAGS += $(DEFINE_PREFIX)CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=1
+endif
+
 # With the NimBLE host from nuttx-apps, the controller's helpers keep their
 # own names: NimBLE defines os_msys_init() for its host mbuf pools and the
 # ble_sm_alg_gen_* security functions, and so does this controller glue
