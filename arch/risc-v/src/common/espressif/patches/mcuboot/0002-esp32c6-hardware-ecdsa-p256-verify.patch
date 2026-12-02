@@ -1,0 +1,209 @@
+diff --git a/boot/bootutil/include/bootutil/crypto/ecdsa.h b/boot/bootutil/include/bootutil/crypto/ecdsa.h
+index 8a1463e5..42f9271c 100644
+--- a/boot/bootutil/include/bootutil/crypto/ecdsa.h
++++ b/boot/bootutil/include/bootutil/crypto/ecdsa.h
+@@ -129,6 +129,14 @@ static int bootutil_import_key(uint8_t **cp, uint8_t *end)
+ }
+ #endif /* (MCUBOOT_USE_TINYCRYPT || MCUBOOT_USE_MBED_TLS || MCUBOOT_USE_CC310) && !MCUBOOT_USE_PSA_CRYPTO */
+ 
++#if defined(MCUBOOT_USE_TINYCRYPT) && defined(MCUBOOT_ESP_HW_ECDSA)
++/* Espressif: P-256 point multiplications on the ECC accelerator
++ * (boot/espressif/port/esp_ecdsa_hw.c); returns 1 when the signature is valid.
++ */
++int esp_ecdsa_p256_verify(const uint8_t *pk, const uint8_t *hash,
++                          const uint8_t *sig);
++#endif
++
+ #if defined(MCUBOOT_USE_TINYCRYPT)
+ #ifndef MCUBOOT_ECDSA_NEED_ASN1_SIG
+ /*
+@@ -216,7 +224,11 @@ static inline int bootutil_ecdsa_verify(bootutil_ecdsa_context *ctx,
+     }
+     pk++;
+ 
++#if defined(MCUBOOT_ESP_HW_ECDSA)
++    rc = esp_ecdsa_p256_verify(pk, hash, signature);
++#else
+     rc = uECC_verify(pk, hash, BOOTUTIL_CRYPTO_ECDSA_P256_HASH_SIZE, signature, uECC_secp256r1());
++#endif
+     if (rc != TC_CRYPTO_SUCCESS) {
+         return -1;
+     }
+diff --git a/boot/espressif/include/crypto_config/ec256.cmake b/boot/espressif/include/crypto_config/ec256.cmake
+index 36e3e012..4f0240ff 100644
+--- a/boot/espressif/include/crypto_config/ec256.cmake
++++ b/boot/espressif/include/crypto_config/ec256.cmake
+@@ -26,4 +26,9 @@ elseif (DEFINED CONFIG_ESP_USE_TINYCRYPT)
+         ${TINYCRYPT_DIR}/source/ecc.c
+         ${TINYCRYPT_DIR}/source/ecc_dsa.c
+         )
++    if (DEFINED MCUBOOT_ESP_HW_ECDSA)
++        list(APPEND crypto_srcs
++            ${ESPRESSIF_PORT_DIR}/port/esp_ecdsa_hw.c
++            )
++    endif()
+ endif()
+\ No newline at end of file
+diff --git a/boot/espressif/port/esp_ecdsa_hw.c b/boot/espressif/port/esp_ecdsa_hw.c
+new file mode 100644
+index 00000000..9a7c0751
+--- /dev/null
++++ b/boot/espressif/port/esp_ecdsa_hw.c
+@@ -0,0 +1,157 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * ECDSA P-256 signature verification with the two point multiplications on
++ * the ECC accelerator of the ESP32-C6 (ECC_MULT peripheral).  The ROM has no
++ * ECDSA verify for this chip, so the rest (s^-1, u1, u2, the addition of the
++ * two points and the comparison) is done with the TinyCrypt vli primitives
++ * already linked for the software verify.  Every input is public.
++ *
++ *   w = s^-1 mod n,  u1 = e*w mod n,  u2 = r*w mod n
++ *   R = u1*G + u2*Q,  accept only if R.x mod n == r
++ *
++ * Rejected (instead of handled) are the cases that cannot happen with a
++ * signature made over a real SHA-256 hash: u1 = 0, and u1*G = +-u2*Q.
++ */
++
++#include <stdint.h>
++#include <string.h>
++
++#include "soc/soc.h"
++#include "soc/pcr_reg.h"
++#include "hal/ecc_types.h"
++#include "hal/ecc_ll.h"
++#include "tinycrypt/ecc.h"
++
++#define ECC_BYTES 32
++#define ECC_WORDS (ECC_BYTES / uECC_WORD_SIZE)
++
++static void ecc_hw_acquire(void)
++{
++    REG_SET_BIT(PCR_ECC_CONF_REG, PCR_ECC_CLK_EN);
++    REG_CLR_BIT(PCR_ECC_CONF_REG, PCR_ECC_RST_EN);
++    ecc_ll_power_up();
++    ecc_ll_set_curve(ECC_CURVE_SECP256R1);
++}
++
++static void ecc_hw_release(void)
++{
++    ecc_ll_power_down();
++    REG_SET_BIT(PCR_ECC_CONF_REG, PCR_ECC_RST_EN);
++    REG_CLR_BIT(PCR_ECC_CONF_REG, PCR_ECC_CLK_EN);
++}
++
++/* result = k * (px, py); all values are 32 little-endian bytes.  With
++ * verify set, the point must be on the curve.  Returns 0 on success.
++ */
++
++static int ecc_hw_mul(uint8_t *rx, uint8_t *ry, const uint8_t *k,
++                      const uint8_t *px, const uint8_t *py, int verify)
++{
++    ecc_ll_write_param(ECC_PARAM_K, k, ECC_BYTES);
++    ecc_ll_write_param(ECC_PARAM_PX, px, ECC_BYTES);
++    ecc_ll_write_param(ECC_PARAM_PY, py, ECC_BYTES);
++    ecc_ll_set_mode(verify ? ECC_MODE_VERIFY_THEN_POINT_MUL :
++                             ECC_MODE_POINT_MUL);
++    ecc_ll_clear_interrupt();
++    ecc_ll_start_calc();
++    while (!ecc_ll_is_calc_finished()) {
++    }
++
++    if (verify && !ecc_ll_get_verification_result()) {
++        return -1;
++    }
++
++    ecc_ll_read_param(ECC_PARAM_PX, rx, ECC_BYTES);
++    ecc_ll_read_param(ECC_PARAM_PY, ry, ECC_BYTES);
++    return 0;
++}
++
++/* pk: 64 bytes X||Y big endian, hash: 32 bytes, sig: r||s 64 bytes big
++ * endian.  Returns 1 when the signature is valid, 0 otherwise (the TinyCrypt
++ * uECC_verify convention).
++ */
++
++int esp_ecdsa_p256_verify(const uint8_t *pk, const uint8_t *hash,
++                          const uint8_t *sig)
++{
++    uECC_Curve curve = uECC_secp256r1();
++    const wordcount_t nw = ECC_WORDS;
++    uECC_word_t r[ECC_WORDS];
++    uECC_word_t s[ECC_WORDS];
++    uECC_word_t w[ECC_WORDS];
++    uECC_word_t u1[ECC_WORDS];
++    uECC_word_t u2[ECC_WORDS];
++    uECC_word_t q[2 * ECC_WORDS];
++    uECC_word_t a[2 * ECC_WORDS];
++    uECC_word_t b[2 * ECC_WORDS];
++    uECC_word_t t1[ECC_WORDS];
++    uECC_word_t t2[ECC_WORDS];
++    int ok = 0;
++
++    uECC_vli_bytesToNative(q, pk, ECC_BYTES);
++    uECC_vli_bytesToNative(q + nw, pk + ECC_BYTES, ECC_BYTES);
++    uECC_vli_bytesToNative(r, sig, ECC_BYTES);
++    uECC_vli_bytesToNative(s, sig + ECC_BYTES, ECC_BYTES);
++
++    /* 0 < r, s < n */
++
++    if (uECC_vli_isZero(r, nw) || uECC_vli_isZero(s, nw) ||
++        uECC_vli_cmp_unsafe(curve->n, r, nw) != 1 ||
++        uECC_vli_cmp_unsafe(curve->n, s, nw) != 1) {
++        return 0;
++    }
++
++    /* e = hash (256 bits, n > 2^255, so one subtraction reduces it) */
++
++    uECC_vli_bytesToNative(u1, hash, ECC_BYTES);
++    if (uECC_vli_cmp_unsafe(curve->n, u1, nw) != 1) {
++        uECC_vli_sub(u1, u1, curve->n, nw);
++    }
++
++    uECC_vli_modInv(w, s, curve->n, nw);
++    uECC_vli_modMult(u1, u1, w, curve->n, nw);
++    uECC_vli_modMult(u2, r, w, curve->n, nw);
++
++    if (uECC_vli_isZero(u1, nw)) {
++        return 0;
++    }
++
++    /* a = u1*G, b = u2*Q (Q checked to be on the curve by the hardware) */
++
++    ecc_hw_acquire();
++    if (ecc_hw_mul((uint8_t *)a, (uint8_t *)(a + nw), (const uint8_t *)u1,
++                   (const uint8_t *)curve->G,
++                   (const uint8_t *)(curve->G + nw), 0) == 0 &&
++        ecc_hw_mul((uint8_t *)b, (uint8_t *)(b + nw), (const uint8_t *)u2,
++                   (const uint8_t *)q, (const uint8_t *)(q + nw), 1) == 0) {
++        ok = 1;
++    }
++
++    ecc_hw_release();
++    if (!ok) {
++        return 0;
++    }
++
++    /* a = a + b, affine: l = (yb - ya) / (xb - xa) */
++
++    uECC_vli_modSub(t1, b, a, curve->p, nw);               /* xb - xa */
++    if (uECC_vli_isZero(t1, nw)) {
++        return 0;
++    }
++
++    uECC_vli_modInv(t1, t1, curve->p, nw);
++    uECC_vli_modSub(t2, b + nw, a + nw, curve->p, nw);     /* yb - ya */
++    uECC_vli_modMult_fast(t1, t1, t2, curve);              /* l */
++    uECC_vli_modMult_fast(t2, t1, t1, curve);              /* l^2 */
++    uECC_vli_modSub(t2, t2, a, curve->p, nw);
++    uECC_vli_modSub(t2, t2, b, curve->p, nw);              /* x3 */
++
++    /* v = x3 mod n, accept only if v == r */
++
++    if (uECC_vli_cmp_unsafe(curve->n, t2, nw) != 1) {
++        uECC_vli_sub(t2, t2, curve->n, nw);
++    }
++
++    return uECC_vli_equal(t2, r, nw) == 0;
++}

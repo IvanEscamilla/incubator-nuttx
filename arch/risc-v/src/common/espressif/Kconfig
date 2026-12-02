@@ -505,6 +505,19 @@ config ESPRESSIF_MCUBOOT_SIGN_EC256
 		it does not enable Secure Boot v2, flash encryption or any eFuse
 		write.  An image whose signature does not verify is never booted.
 
+config ESPRESSIF_MCUBOOT_HW_ECDSA
+	bool "Verify the ECDSA P-256 signature with the ECC accelerator"
+	depends on ESPRESSIF_MCUBOOT_SIGN_EC256 && ARCH_CHIP_ESP32C6
+	default y
+	---help---
+		The two point multiplications of the ECDSA verify run on the ECC
+		peripheral of the ESP32-C6 instead of the software TinyCrypt
+		multiplication (the ROM of this chip has no ECDSA verify).  The
+		result is the same, including the range checks of r and s and the
+		check that the public key is on the curve; TinyCrypt stays the
+		fallback when this is off.  Needs the patches in
+		arch/risc-v/src/common/espressif/patches/mcuboot.
+
 config ESPRESSIF_MCUBOOT_SIGN_KEY
 	string "MCUboot signing key (PEM, ECDSA P-256)"
 	depends on ESPRESSIF_MCUBOOT_SIGN_EC256
