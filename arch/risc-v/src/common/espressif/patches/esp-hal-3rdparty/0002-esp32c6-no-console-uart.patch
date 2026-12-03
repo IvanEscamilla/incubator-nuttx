@@ -1,0 +1,24 @@
+diff --git a/nuttx/esp32c6/include/sdkconfig.h b/nuttx/esp32c6/include/sdkconfig.h
+--- a/nuttx/esp32c6/include/sdkconfig.h
++++ b/nuttx/esp32c6/include/sdkconfig.h
+@@ -914,12 +914,18 @@
+ #  define CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_1   1
+ #  define CONFIG_ESP_CONSOLE_UART_TX_GPIO        CONFIG_ESPRESSIF_UART1_TXPIN
+ #  define CONFIG_ESP_CONSOLE_UART_RX_GPIO        CONFIG_ESPRESSIF_UART1_RXPIN
++#else
++#  define CONFIG_ESP_CONSOLE_UART_NUM            -1
++#  define CONFIG_ESP_CONSOLE_ROM_SERIAL_PORT_NUM -1
++#  define CONFIG_ESP_CONSOLE_NONE                1
+ #endif
+ 
+ #if defined (CONFIG_ESPRESSIF_SIMPLE_BOOT) || \
+     defined (CONFIG_ESPRESSIF_BOOTLOADER_MCUBOOT)
+-#  define CONFIG_ESP_CONSOLE_UART               1
+-#  define CONFIG_ESP_CONSOLE_UART_BAUDRATE      115200
++#  if CONFIG_ESP_CONSOLE_UART_NUM >= 0
++#    define CONFIG_ESP_CONSOLE_UART             1
++#    define CONFIG_ESP_CONSOLE_UART_BAUDRATE    115200
++#  endif
+ #  define CONFIG_PARTITION_TABLE_OFFSET         0x0000
+ #  define CONFIG_BOOTLOADER_OFFSET_IN_FLASH     0x0000
+ #  define IDF_VER                               0
