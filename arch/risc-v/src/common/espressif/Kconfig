@@ -518,6 +518,16 @@ config ESPRESSIF_MCUBOOT_HW_ECDSA
 		fallback when this is off.  Needs the patches in
 		arch/risc-v/src/common/espressif/patches/mcuboot.
 
+config ESPRESSIF_MCUBOOT_RELEASE_SIGNING
+	bool "Require an external release signing key"
+	depends on ESPRESSIF_MCUBOOT_SIGN_EC256
+	default n
+	---help---
+		Require SST_MCUBOOT_SIGN_KEY to name an absolute PEM path outside
+		the controller repository. SST_MCUBOOT_DEV_KEY=1 explicitly selects
+		the committed development key and prints a development-image warning.
+		Neither choice enables Secure Boot, flash encryption or eFuse writes.
+
 config ESPRESSIF_MCUBOOT_SIGN_KEY
 	string "MCUboot signing key (PEM, ECDSA P-256)"
 	depends on ESPRESSIF_MCUBOOT_SIGN_EC256

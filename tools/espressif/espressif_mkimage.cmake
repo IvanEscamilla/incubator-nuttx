@@ -60,6 +60,12 @@ endif()
 
 nuttx_export_kconfig(${DOTCONFIG})
 
+# Release signing currently uses the Make bootloader/image pipeline, which
+# shares key selection and rebuilds public-key embedding before signing.
+if(CONFIG_ESPRESSIF_MCUBOOT_RELEASE_SIGNING)
+  message(FATAL_ERROR "Product MCUboot signing requires the Make build; see the node board README")
+endif()
+
 include(${SOURCE_DIR}/tools/espressif/espressif_esptool_common.cmake)
 
 # ##############################################################################

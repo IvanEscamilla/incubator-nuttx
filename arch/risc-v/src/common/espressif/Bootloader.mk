@@ -38,10 +38,9 @@ MCUBOOT_TOOLCHAIN  = $(TOOLSDIR)/mcuboot_toolchain_espressif.cmake
 HALDIR             = $(BOOTLOADER_SRCDIR)/esp-hal-3rdparty-mcuboot
 MCUBOOT_PATCHDIR   = $(abspath $(TOPDIR)/arch/risc-v/src/common/espressif/patches/mcuboot)
 
-# The signing key path is relative to the NuttX top directory unless absolute.
+include $(TOOLSDIR)/Signing.mk
 
-MCUBOOT_SIGN_KEY     = $(patsubst "%",%,$(CONFIG_ESPRESSIF_MCUBOOT_SIGN_KEY))
-MCUBOOT_SIGN_KEY_ABS = $(if $(filter /%,$(MCUBOOT_SIGN_KEY)),$(MCUBOOT_SIGN_KEY),$(abspath $(TOPDIR)/$(MCUBOOT_SIGN_KEY)))
+MCUBOOT_SIGN_KEY_ABS = $(SST_SIGN_KEY_ABS)
 
 ifndef MCUBOOT_VERSION
 	MCUBOOT_VERSION = $(CONFIG_ESPRESSIF_MCUBOOT_VERSION)
@@ -64,7 +63,11 @@ cfg_val = echo "$(1)=$(2)";
 $(BOOTLOADER_SRCDIR):
 	$(Q) mkdir -p $(BOOTLOADER_SRCDIR) &>/dev/null
 
-$(BOOTLOADER_CONFIG): $(TOPDIR)/.config $(BOOTLOADER_SRCDIR)
+.PHONY: sst_bootloader_config
+sst_bootloader_config:
+
+$(BOOTLOADER_CONFIG): $(TOPDIR)/.config sst_bootloader_config | $(BOOTLOADER_SRCDIR)
+	$(SST_CHECK_SIGNING)
 	$(Q) echo "Creating Bootloader configuration"
 	$(Q) { \
 		$(call cfg_en,NON_OS_BUILD) \
@@ -81,7 +84,7 @@ $(BOOTLOADER_CONFIG): $(TOPDIR)/.config $(BOOTLOADER_SRCDIR)
 		$(if $(CONFIG_ESPRESSIF_FLASH_FREQ_26M),$(call cfg_en,CONFIG_ESPTOOLPY_FLASHFREQ_26M)) \
 		$(if $(CONFIG_ESPRESSIF_FLASH_FREQ_20M),$(call cfg_en,CONFIG_ESPTOOLPY_FLASHFREQ_20M)) \
 		$(call cfg_val,CONFIG_ESPTOOLPY_FLASHFREQ,$(CONFIG_ESPRESSIF_FLASH_FREQ)) \
-	} > $(BOOTLOADER_CONFIG)
+	} > $(BOOTLOADER_CONFIG).tmp
 ifeq ($(CONFIG_ESPRESSIF_BOOTLOADER_MCUBOOT),y)
 	$(Q) { \
 		$(call cfg_en,CONFIG_ESPRESSIF_BOOTLOADER_MCUBOOT) \
@@ -109,20 +112,20 @@ ifeq ($(CONFIG_ESPRESSIF_BOOTLOADER_MCUBOOT),y)
 		$(call cfg_val,MCUBOOT_LOG_LEVEL,$(CONFIG_ESPRESSIF_MCUBOOT_LOG_LEVEL)) \
 		$(if $(CONFIG_ESPRESSIF_MCUBOOT_HW_SHA),$(call cfg_en,MCUBOOT_ESP_HW_SHA)) \
 		$(call cfg_val,BOOT_TMPBUF_SZ,$(CONFIG_ESPRESSIF_MCUBOOT_READ_CHUNK)) \
-	} >> $(BOOTLOADER_CONFIG)
+	} >> $(BOOTLOADER_CONFIG).tmp
 ifeq ($(CONFIG_ESPRESSIF_MCUBOOT_SIGN_EC256),y)
 	$(Q) { \
 		$(call cfg_en,CONFIG_ESP_SIGN_EC256) \
 		$(call cfg_en,CONFIG_ESP_USE_TINYCRYPT) \
 		$(call cfg_val,CONFIG_ESP_SIGN_KEY_FILE,$(MCUBOOT_SIGN_KEY_ABS)) \
 		$(if $(CONFIG_ESPRESSIF_MCUBOOT_HW_ECDSA),$(call cfg_en,MCUBOOT_ESP_HW_ECDSA)) \
-	} >> $(BOOTLOADER_CONFIG)
+	} >> $(BOOTLOADER_CONFIG).tmp
 endif
 ifeq ($(CONFIG_ESPRESSIF_MCUBOOT_DOWNGRADE_PREVENTION),y)
 	$(Q) { \
 		$(call cfg_en,CONFIG_ESP_DOWNGRADE_PREVENTION) \
 		$(call cfg_en,CONFIG_ESP_DOWNGRADE_PREVENTION_SECURITY_COUNTER) \
-	} >> $(BOOTLOADER_CONFIG)
+	} >> $(BOOTLOADER_CONFIG).tmp
 endif
 ifeq ($(CONFIG_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH),y)
 	$(Q) { \
@@ -130,9 +133,12 @@ ifeq ($(CONFIG_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH),y)
 		$(call cfg_en,CONFIG_EFUSE_VIRTUAL_KEEP_IN_FLASH) \
 		$(call cfg_val,CONFIG_EFUSE_VIRTUAL_OFFSET,$(CONFIG_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH_OFFSET)) \
 		$(call cfg_val,CONFIG_EFUSE_VIRTUAL_SIZE,$(CONFIG_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH_SIZE)) \
-	} >> $(BOOTLOADER_CONFIG)
+	} >> $(BOOTLOADER_CONFIG).tmp
 endif
 endif
+
+	$(Q) cmp -s $(BOOTLOADER_CONFIG).tmp $(BOOTLOADER_CONFIG) || mv $(BOOTLOADER_CONFIG).tmp $(BOOTLOADER_CONFIG)
+	$(Q) rm -f $(BOOTLOADER_CONFIG).tmp
 
 ifeq ($(CONFIG_ESPRESSIF_SIMPLE_BOOT),y)
 bootloader:
@@ -146,7 +152,7 @@ define CLONE_ESP_HAL_3RDPARTY_REPO_MCUBOOT
 	$(call CLONE, $(ESP_HAL_3RDPARTY_URL),$(HALDIR))
 endef
 
-$(MCUBOOT_SRCDIR): $(BOOTLOADER_SRCDIR)
+$(MCUBOOT_SRCDIR): | $(BOOTLOADER_SRCDIR)
 	$(Q) echo "Cloning MCUboot"
 	$(Q) git clone --quiet $(MCUBOOT_URL) $(MCUBOOT_SRCDIR)
 	$(Q) git -C "$(MCUBOOT_SRCDIR)" checkout --quiet $(MCUBOOT_VERSION)
@@ -155,13 +161,13 @@ $(MCUBOOT_SRCDIR): $(BOOTLOADER_SRCDIR)
 	       git -C "$(MCUBOOT_SRCDIR)" apply $$p || exit 1; \
 	     done
 
-$(HALDIR):
+$(HALDIR): | $(BOOTLOADER_SRCDIR)
 	$(Q) echo "Cloning Espressif HAL for 3rd Party Platforms (MCUBoot build)"
 	$(Q) $(call CLONE_ESP_HAL_3RDPARTY_REPO_MCUBOOT)
 	$(Q) echo "Espressif HAL for 3rd Party Platforms (MCUBoot build): ${ESP_HAL_3RDPARTY_VERSION_FOR_MCUBOOT}"
 	$(Q) git -C $(HALDIR) checkout --quiet $(ESP_HAL_3RDPARTY_VERSION_FOR_MCUBOOT)
 
-$(BOOTLOADER_BIN): $(HALDIR) $(MCUBOOT_SRCDIR) $(BOOTLOADER_CONFIG) $(if $(CONFIG_ESPRESSIF_MCUBOOT_SIGN_EC256),$(MCUBOOT_SIGN_KEY_ABS))
+$(BOOTLOADER_BIN): $(BOOTLOADER_CONFIG) $(if $(CONFIG_ESPRESSIF_MCUBOOT_SIGN_EC256),$(MCUBOOT_SIGN_KEY_ABS)) | $(HALDIR) $(MCUBOOT_SRCDIR)
 	$(Q) echo "Building MCUboot"
 	$(Q) $(TOOLSDIR)/build_mcuboot.sh \
 		-c $(CHIP_SERIES) \

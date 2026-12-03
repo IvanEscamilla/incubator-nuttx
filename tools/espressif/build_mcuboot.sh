@@ -20,6 +20,9 @@
 # under the License.
 #
 ############################################################################
+# Never copy an older bootloader after a configure or compile failure.
+set -e
+
 SCRIPT_NAME=$(basename "${BASH_SOURCE[0]}")
 
 usage() {

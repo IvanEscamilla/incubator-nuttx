@@ -128,17 +128,9 @@ ifeq ($(CONFIG_ESPRESSIF_BOOTLOADER_MCUBOOT),y)
 		IMGTOOL_ALIGN_ARGS := --align 4
 	endif
 
-	IMGTOOL_SIGN_KEY   := $(patsubst "%",%,$(CONFIG_ESPRESSIF_MCUBOOT_SIGN_KEY))
-	ifneq ($(filter /%,$(IMGTOOL_SIGN_KEY)),)
-		IMGTOOL_KEY_ARGS := -k $(IMGTOOL_SIGN_KEY)
-	else
-		IMGTOOL_KEY_ARGS := -k $(abspath $(TOPDIR)/$(IMGTOOL_SIGN_KEY))
-	endif
-	ifneq ($(CONFIG_ESPRESSIF_MCUBOOT_SIGN_EC256),y)
-		IMGTOOL_KEY_ARGS :=
-	endif
-	IMGTOOL_SEC_CNT    := $(patsubst "%",%,$(CONFIG_ESPRESSIF_MCUBOOT_SECURITY_COUNTER))
-	IMGTOOL_SIGN_ARGS  := --pad $(VERIFIED) $(IMGTOOL_ALIGN_ARGS) $(IMGTOOL_KEY_ARGS) -v $(CONFIG_ESPRESSIF_MCUBOOT_SIGN_IMAGE_VERSION) -s $(if $(IMGTOOL_SEC_CNT),$(IMGTOOL_SEC_CNT),auto) \
+	include $(TOPDIR)/tools/espressif/Signing.mk
+	IMGTOOL_KEY_ARGS = $(if $(filter y,$(CONFIG_ESPRESSIF_MCUBOOT_SIGN_EC256)),-k "$(SST_SIGN_KEY_ABS)")
+	IMGTOOL_SIGN_ARGS = --pad $(VERIFIED) $(IMGTOOL_ALIGN_ARGS) $(IMGTOOL_KEY_ARGS) -v "$(SST_IMAGE_VERSION)" -s $(if $(SST_SECURITY_COUNTER),$(SST_SECURITY_COUNTER),auto) \
 		-H $(CONFIG_ESPRESSIF_APP_MCUBOOT_HEADER_SIZE) --pad-header \
 		-S $(CONFIG_ESPRESSIF_OTA_SLOT_SIZE)
 else ifeq ($(CONFIG_ESPRESSIF_SIMPLE_BOOT),y)
@@ -253,6 +245,8 @@ define MKIMAGE
 		echo "Run make again to create the nuttx.bin image."; \
 		exit 1; \
 	fi
+	$(SST_CHECK_SIGNING)
+	$(Q) $(MAKE) bootloader
 	imgtool sign $(IMGTOOL_SIGN_ARGS) nuttx.hex nuttx.bin
 	$(Q) echo nuttx.bin >> nuttx.manifest
 	$(Q) echo "Generated: nuttx.bin (MCUboot compatible)"
