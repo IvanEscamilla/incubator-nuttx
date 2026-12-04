@@ -223,6 +223,29 @@
                                                   * -ENOTCONN when no master
                                                   * is stored */
 
+/* Bounded node RX ownership (task 4.3 implementation pending).
+ * RX_OPEN arg is timeout_ms by value, 1..SSLINK_RX_WINDOW_MAX_MS.
+ * It arms an absolute deadline and returns immediately, for post-uplink
+ * or announced listen windows. RX_END ends it early and is idempotent.
+ * The radio is off
+ * at expiry, RX_END completion, and owner close; RX_OPEN never extends an
+ * existing window. read/poll consume queued authenticated/replay-checked
+ * downlinks and do not extend the deadline. Nonblocking I/O is recommended.
+ * GET_LINK_STATUS arg is struct sslink_link_status_s *; paired means stored
+ * pairing, authenticated means an established session with that paired peer.
+ * Status does not power the radio or initiate pairing/resumption.
+ * Success is 0; invalid arguments -EINVAL, competing owner/TX -EBUSY,
+ * no authenticated session -ENOTCONN, unsupported implementation -ENOSYS.
+ * These commands are node-only; gateways return -ENOTTY. Until 4.3, all
+ * three return -ENOSYS without changing radio state. POSIX ioctl maps
+ * negative driver errno to -1 with errno set.
+ */
+
+#define SSLINK_RX_WINDOW_MAX_MS   10000U
+#define SSLINKIOC_RX_OPEN         _SSLINKIOC(29)
+#define SSLINKIOC_RX_END          _SSLINKIOC(30)
+#define SSLINKIOC_GET_LINK_STATUS _SSLINKIOC(31)
+
 /* Gateway role */
 
 #define SSLINKIOC_PAIRING_OPEN    _SSLINKIOC(32) /* arg: uint32_t timeout_s (value) */
@@ -633,6 +656,16 @@ struct sslink_filter_s
   uint32_t dev_addr;          /* 0: any device */
   uint8_t  msg_min;           /* SSLINK_EVT_MSG accepted when */
   uint8_t  msg_max;           /* msg_min <= msg_type <= msg_max */
+};
+
+/* SSLINKIOC_GET_LINK_STATUS. Zero reserved bytes on success. */
+
+struct sslink_link_status_s
+{
+  uint8_t paired;
+  uint8_t authenticated;
+  uint8_t rx_active;
+  uint8_t reserved;
 };
 
 /* SSLINKIOC_GETINFO */
