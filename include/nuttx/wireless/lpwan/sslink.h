@@ -223,7 +223,7 @@
                                                   * -ENOTCONN when no master
                                                   * is stored */
 
-/* Bounded node RX ownership (task 4.3 implementation pending).
+/* Bounded node RX ownership.
  * RX_OPEN arg is timeout_ms by value, 1..SSLINK_RX_WINDOW_MAX_MS.
  * It arms an absolute deadline and returns immediately, for post-uplink
  * or announced listen windows. RX_END ends it early and is idempotent.
@@ -236,8 +236,7 @@
  * Status does not power the radio or initiate pairing/resumption.
  * Success is 0; invalid arguments -EINVAL, competing owner/TX -EBUSY,
  * no authenticated session -ENOTCONN, unsupported implementation -ENOSYS.
- * These commands are node-only; gateways return -ENOTTY. Until 4.3, all
- * three return -ENOSYS without changing radio state. POSIX ioctl maps
+ * These commands are node-only; gateways return -ENOTTY. POSIX ioctl maps
  * negative driver errno to -1 with errno set.
  */
 
@@ -452,7 +451,9 @@ begin_packed_struct struct sslink_diag_s
   uint32_t free_heap;
 } end_packed_struct;
 
-/* SSLINK_CMD_SET_REPORT_POLICY, SSLINKIOC_SET/GET_POLICY, SSLINK_EVT_POLICY */
+/* SSLINK_CMD_SET_REPORT_POLICY, SSLINKIOC_SET/GET_POLICY,
+ * SSLINK_EVT_POLICY
+ */
 
 begin_packed_struct struct sslink_policy_s
 {
@@ -508,54 +509,69 @@ begin_packed_struct struct sslink_devmode_s
   uint8_t  profile;           /* enum sslink_profile_e */
 } end_packed_struct;
 
-/* OTA: the manifest is signed (ECDSA P-256 over all fields before sig) */
+/* OTA wire format v2. D4b manifest bytes are opaque and signed verbatim.
+ * Session zero in BEGIN requests allocation; READY returns the persisted
+ * core counter. Nonzero BEGIN resumes only that exact session.
+ */
+
+#define SSLINK_OTA_FORMAT_VERSION 2
+#define SSLINK_OTA_MANIFEST_SIZE  128
+#define SSLINK_OTA_DATA_MAX       234
+#define SSLINK_OTA_REFUSE_VERSION 128
+#define SSLINK_OTA_REFUSE_LENGTH  129
+#define SSLINK_OTA_REFUSE_WINDOW  130
+#define SSLINK_OTA_REFUSE_AUTH    131
+#define SSLINK_OTA_REFUSE_SESSION 132
+#define SSLINK_OTA_REFUSE_BOOT    133
 
 begin_packed_struct struct sslink_ota_manifest_s
 {
-  uint32_t image_size;
-  uint8_t  fw_version[4];
-  uint16_t block_size;
-  uint8_t  sha256[32];
-  uint8_t  sig[64];           /* raw r || s */
+  uint8_t bytes[SSLINK_OTA_MANIFEST_SIZE];
 } end_packed_struct;
 
 begin_packed_struct struct sslink_ota_begin_s
 {
-  uint8_t  session;
+  uint8_t format_version;
+  uint32_t session;
   struct sslink_ota_manifest_s manifest;
 } end_packed_struct;
 
 begin_packed_struct struct sslink_ota_ready_s
 {
-  uint8_t  session;
-  uint8_t  status;            /* 0: ready, else refusal reason */
-  uint16_t resume_from;       /* first block the node still needs */
+  uint32_t session;
+  uint8_t status;
+  uint16_t resume_from;       /* first missing; count when complete */
+  uint32_t next_delay_s;      /* next window, relative to this READY */
+  uint16_t window_ms;         /* current bounded listen window */
 } end_packed_struct;
 
 begin_packed_struct struct sslink_ota_block_s
 {
-  uint8_t  session;
+  uint8_t session_tag;        /* low byte of the active persisted session */
   uint16_t index;
-  /* followed by up to block_size bytes */
+
+  /* followed by 1..234 data bytes */
 } end_packed_struct;
 
 begin_packed_struct struct sslink_ota_ack_s
 {
-  uint8_t  session;
+  uint32_t session;
   uint16_t base;
-  uint32_t bitmap;            /* bit n: block base+n received */
+  uint32_t bitmap;            /* bit n: durable receipt of base+n */
+  uint16_t resume_from;       /* first missing over the entire core bitmap */
+  uint16_t window_ms;         /* remaining current window; 0: stop sending */
 } end_packed_struct;
 
 begin_packed_struct struct sslink_ota_done_s
 {
-  uint8_t  session;
-  uint8_t  status;            /* 0: verified, else error */
+  uint32_t session;
+  uint8_t status;
 } end_packed_struct;
 
 begin_packed_struct struct sslink_ota_abort_s
 {
-  uint8_t  session;
-  uint8_t  reason;
+  uint32_t session;
+  uint8_t reason;
 } end_packed_struct;
 
 /* Character driver structs *************************************************/
@@ -642,7 +658,7 @@ struct sslink_candlist_s
 struct sslink_ota_evt_s
 {
   uint8_t  state;             /* enum sslink_ota_state_e */
-  uint8_t  session;
+  uint32_t session;
   uint16_t blocks_done;
   uint16_t blocks_total;
   int16_t  error;
@@ -761,6 +777,7 @@ struct sslink_ota_start_s
 {
   uint32_t dev_addr;
   char     path[SSLINK_OTA_PATH_MAX];  /* image file on the gateway */
+  uint32_t session;
   struct sslink_ota_manifest_s manifest;
 };
 
@@ -797,9 +814,98 @@ static_assert(sizeof(struct sslink_policy_s) == 21, "wire size");
 static_assert(sizeof(struct sslink_radio_cfg_s) == 3, "wire size");
 static_assert(sizeof(struct sslink_wake_policy_s) == 5, "wire size");
 static_assert(sizeof(struct sslink_devmode_s) == 9, "wire size");
-static_assert(sizeof(struct sslink_ota_manifest_s) == 106, "wire size");
-static_assert(sizeof(struct sslink_ota_begin_s) == 107, "wire size");
-static_assert(sizeof(struct sslink_ota_ack_s) == 7, "wire size");
+static_assert(sizeof(struct sslink_ota_manifest_s) == 128, "wire size");
+static_assert(sizeof(struct sslink_ota_begin_s) == 133, "wire size");
+static_assert(sizeof(struct sslink_ota_ack_s) == 14, "wire size");
+
+static_assert(sizeof(struct sslink_ota_ready_s) == 13, "wire size");
+static_assert(sizeof(struct sslink_ota_block_s) == 3, "wire size");
+static_assert(sizeof(struct sslink_ota_done_s) == 5, "wire size");
+static_assert(sizeof(struct sslink_ota_abort_s) == 5, "wire size");
+#ifdef CONFIG_SSLINK_OTA
+static_assert(sizeof(struct sslink_ota_begin_s) <= SSLINK_MAX_PAYLOAD,
+              "OTA BEGIN exceeds payload");
+#endif
+
+/* Validate before copying a wire record. expected_session == 0 permits the
+ * first READY to allocate a session. BEGIN zero requests allocation; all
+ * other control messages must match a known nonzero session when supplied.
+ * BLOCK always requires the tag of a nonzero active session.
+ */
+
+static inline uint8_t sslink_ota_validate(uint8_t type,
+                                        FAR const uint8_t *data,
+                                        size_t length,
+                                        uint32_t expected_session)
+{
+  size_t expected;
+  size_t offset = 0;
+  uint32_t session;
+
+  if (data == NULL || length > SSLINK_MAX_PAYLOAD)
+    {
+      return SSLINK_OTA_REFUSE_LENGTH;
+    }
+
+  switch (type)
+    {
+      case SSLINK_OTA_BEGIN:
+        if (length == 107 ||
+            (length > 0 && data[0] != SSLINK_OTA_FORMAT_VERSION))
+          {
+            return SSLINK_OTA_REFUSE_VERSION;
+          }
+
+        expected = sizeof(struct sslink_ota_begin_s);
+        offset = 1;
+        break;
+
+      case SSLINK_OTA_READY:
+        expected = sizeof(struct sslink_ota_ready_s);
+        break;
+
+      case SSLINK_OTA_ACK:
+        expected = sizeof(struct sslink_ota_ack_s);
+        break;
+
+      case SSLINK_OTA_DONE:
+        expected = sizeof(struct sslink_ota_done_s);
+        break;
+
+      case SSLINK_OTA_ABORT:
+        expected = sizeof(struct sslink_ota_abort_s);
+        break;
+
+      case SSLINK_OTA_BLOCK:
+        if (length <= sizeof(struct sslink_ota_block_s) ||
+            length > sizeof(struct sslink_ota_block_s) + SSLINK_OTA_DATA_MAX)
+          {
+            return SSLINK_OTA_REFUSE_LENGTH;
+          }
+
+        return expected_session != 0 && data[0] == (uint8_t)expected_session
+                 ? 0 : SSLINK_OTA_REFUSE_SESSION;
+
+      default:
+        return SSLINK_OTA_REFUSE_VERSION;
+    }
+
+  if (length != expected)
+    {
+      return SSLINK_OTA_REFUSE_LENGTH;
+    }
+
+  session = (uint32_t)data[offset] | (uint32_t)data[offset + 1] << 8 |
+            (uint32_t)data[offset + 2] << 16 |
+            (uint32_t)data[offset + 3] << 24;
+  if (type == SSLINK_OTA_BEGIN && session == 0)
+    {
+      return 0;
+    }
+
+  return expected_session == 0 || session == expected_session
+           ? 0 : SSLINK_OTA_REFUSE_SESSION;
+}
 
 /****************************************************************************
  * Public Function Prototypes
